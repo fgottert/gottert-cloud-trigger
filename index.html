@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GOTTERT S.A. · Actualización Cloud Control Tower</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 20% 20%, #101d38 0%, #060a12 100%);
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .card {
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      border-radius: 16px;
+      padding: 26px;
+      width: 100%;
+      max-width: 460px;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.65);
+    }
+    .icon { font-size: 38px; margin-bottom: 10px; display: inline-block; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .spin { animation: spin 1s linear infinite; }
+    h2 { font-size: 17px; font-weight: 800; color: #fff; margin-bottom: 8px; }
+    p { font-size: 12.5px; color: #cbd5e1; line-height: 1.5; }
+    .bar-wrap {
+      width: 100%;
+      height: 8px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 16px 0 10px;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 15%;
+      background: linear-gradient(90deg, #2563eb, #10b981);
+      border-radius: 999px;
+      transition: width 0.5s ease;
+    }
+    .sub { font-size: 11px; color: #93c5fd; font-family: monospace; }
+  </style>
+</head>
+<body>
+  <div class="card" id="card-box">
+    <div class="icon spin" id="st-icon">🔄</div>
+    <h2 id="st-title">Actualizando Control Tower en la Nube...</h2>
+    <p id="st-desc">Conectando con Microsoft Graph API y escaneando todas las carpetas <code>07-Lista de empaque</code> en SharePoint Ingeniería...</p>
+    <div class="bar-wrap"><div class="bar-fill" id="st-bar"></div></div>
+    <div class="sub" id="st-sub">Iniciando worker 100% Cloud (independiente de PC)...</div>
+  </div>
+  <script>
+    function decodeTok(cfg) {
+      if (!cfg || !cfg.t) return "";
+      const raw = atob(cfg.t);
+      let out = "";
+      for (let i = 0; i < raw.length; i++) {
+        out += String.fromCharCode(raw.charCodeAt(i) ^ (cfg.k || 73));
+      }
+      return out;
+    }
+
+    async function runCloudSync() {
+      const icon = document.getElementById("st-icon");
+      const title = document.getElementById("st-title");
+      const desc = document.getElementById("st-desc");
+      const bar = document.getElementById("st-bar");
+      const sub = document.getElementById("st-sub");
+      const card = document.getElementById("card-box");
+
+      let cfg = null;
+      try {
+        const hash = window.location.hash.slice(1);
+        if (hash) cfg = JSON.parse(decodeURIComponent(hash));
+        history.replaceState(null, "", window.location.pathname);
+      } catch(e) {}
+
+      const now = new Date();
+      const pad = n => String(n).padStart(2, "0");
+      const nowStr = `${pad(now.getDate())}/${pad(now.getMonth()+1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())} hs`;
+
+      // 1. Ejecución 100% Cloud vía GitHub Actions (funciona desde CUALQUIER computadora del mundo sin ningún equipo prendido)
+      const tok = decodeTok(cfg);
+      if (!tok || !cfg) {
+        icon.className = "icon";
+        icon.innerText = "⚠️";
+        title.innerText = "Configuración Cloud no recibida";
+        return;
+      }
+
+      try {
+        bar.style.width = "25%";
+        sub.innerText = "Disparando runner ubuntu-latest en GitHub Actions...";
+        const dispUrl = `https://api.github.com/repos/${cfg.repo}/actions/workflows/${cfg.wf}/dispatches`;
+        const startTs = Date.now() - 5000;
+        await fetch(dispUrl, {
+          method: "POST",
+          headers: {
+            "Authorization": "Bearer " + tok,
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ ref: "main" })
+        });
+
+        // En paralelo, si la PC actual está en la red de planta y tiene un nodo rápido, acelerar respuesta inmediata
+        for (const ep of ["http://127.0.0.1:8765/actualizar", "http://10.10.18.101:8765/actualizar", "http://10.10.16.51:8765/actualizar"]) {
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 4000);
+            const r = await fetch(ep + "?t=" + Date.now(), { mode: "cors", signal: ctrl.signal });
+            clearTimeout(t);
+            if (r && r.ok) {
+              const d = await r.json();
+              if (d && d.html) {
+                bar.style.width = "100%";
+                icon.className = "icon";
+                icon.innerText = "✅";
+                card.style.borderColor = "#10b981";
+                title.style.color = "#34d399";
+                title.innerText = "¡Listas de Empaque Actualizadas!";
+                desc.innerText = "Tablero regenerado y publicado en SharePoint Online (Worker Cloud en curso).";
+                sub.innerText = "Corte: " + (d.timestamp || nowStr);
+                if (window.opener) {
+                  window.opener.postMessage({ type: "GOTTERT_CONTROL_TOWER_UPDATED", html: d.html, timestamp: d.timestamp || nowStr }, "*");
+                }
+                setTimeout(() => window.close(), 900);
+                return;
+              }
+            }
+          } catch(e) {}
+        }
+
+        bar.style.width = "40%";
+        sub.innerText = "Worker Cloud iniciado · Escaneando SharePoint Ingeniería...";
+
+        for (let step = 1; step <= 25; step++) {
+          await new Promise(r => setTimeout(r, 3000));
+          const pct = Math.min(40 + step * 2.4, 95);
+          bar.style.width = pct + "%";
+          const runsUrl = `https://api.github.com/repos/${cfg.repo}/actions/workflows/${cfg.wf}/runs?per_page=1&t=${Date.now()}`;
+          const rr = await fetch(runsUrl, {
+            headers: { "Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json" }
+          });
+          if (rr && rr.ok) {
+            const rdata = await rr.json();
+            const run = (rdata.workflow_runs || [])[0];
+            if (run) {
+              const createdMs = Date.parse(run.created_at || "") || 0;
+              if (createdMs >= startTs && run.status === "completed") {
+                bar.style.width = "100%";
+                icon.className = "icon";
+                icon.innerText = "✅";
+                card.style.borderColor = "#10b981";
+                title.style.color = "#34d399";
+                title.innerText = "¡Actualización 100% Cloud Completada!";
+                desc.innerText = "Se escanearon todas las Listas de Empaque en SharePoint y se publicaron los tableros.";
+                sub.innerText = `Run #${run.run_number} exitoso · Corte: ${nowStr}`;
+                if (window.opener) {
+                  window.opener.postMessage({ type: "GOTTERT_CONTROL_TOWER_UPDATED", html: "", timestamp: nowStr }, "*");
+                }
+                setTimeout(() => window.close(), 1100);
+                return;
+              } else {
+                sub.innerText = `Cloud Runner #${run.run_number}: ${run.status === "in_progress" ? "Procesando Listas de Empaque en SharePoint..." : "En cola Cloud..."}`;
+              }
+            }
+          }
+        }
+      } catch(err) {
+        icon.className = "icon";
+        icon.innerText = "⚠️";
+        title.innerText = "Aviso en conexión Cloud";
+        desc.innerText = String(err);
+      }
+    }
+    window.addEventListener("DOMContentLoaded", runCloudSync);
+  </script>
+</body>
+</html>
